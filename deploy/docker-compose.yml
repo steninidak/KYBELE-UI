@@ -35,6 +35,11 @@ services:
       # immediately — 'pending' would strand them on an approval screen inside
       # the iframe with no way out.
       ENABLE_SIGNUP: "false"
+      # Newly discovered models are admin-only until granted. With every visitor
+      # a guest there is nobody to grant them to, so the model picker would come
+      # up empty. Turn this off only once real users and tiered model access
+      # exist.
+      BYPASS_MODEL_ACCESS_CONTROL: ${BYPASS_MODEL_ACCESS_CONTROL:-true}
       DEFAULT_USER_ROLE: user
 
       # Point at your model backend. Left unset on purpose: choosing and wiring

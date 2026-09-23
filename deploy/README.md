@@ -24,7 +24,93 @@ subpath:
   Open WebUI session cookie is not treated as third-party inside the iframe.
   A genuinely cross-site host breaks the session in Safari and Chrome.
 
-## First run, in this order
+## Run it locally
+
+`docker-compose.local.yml` and `nginx/local.conf` mirror the production
+topology on one machine — same proxy, same identity seam, no TLS:
+
+| URL | Serves |
+| --- | --- |
+| `http://localhost:8080` | the static KYBELE UI (this repo, bind-mounted) |
+| `http://localhost:8081` | Open WebUI |
+
+Both are `localhost`, which is same-site for free: cookies ignore the port, and
+storage partitioning keys on the site rather than the origin. `app.js` points
+`CHAT_EMBED_URL` at `http://localhost:8081/` automatically when the page is
+served from localhost, so no edit is needed for local work.
+
+1. **Start a model backend.** With Ollama on the host, it must listen on all
+   interfaces — a container cannot reach the host's loopback:
+
+   ```bash
+   OLLAMA_HOST=0.0.0.0:11434 ollama serve
+   ```
+
+   This exposes Ollama to your local network for as long as it runs. Stop it, or
+   firewall port 11434, when you are done.
+
+2. **Create `deploy/.env`** from `.env.example`. Generate the key with
+   `openssl rand -hex 32`. Start in phase 1:
+
+   ```ini
+   ENABLE_SIGNUP=true
+   TRUSTED_EMAIL_HEADER=
+   TRUSTED_NAME_HEADER=
+   ```
+
+3. **Bring the stack up and claim the admin account.** The first account created
+   becomes the admin, so do this before anything anonymous can reach it:
+
+   ```bash
+   docker compose -f deploy/docker-compose.local.yml --env-file deploy/.env up -d
+   curl -X POST http://localhost:8081/api/v1/auths/signup \
+     -H 'Content-Type: application/json' \
+     -d '{"name":"KYBELE admin","email":"admin@kybele.local","password":"CHANGE_ME"}'
+   ```
+
+   First boot takes a minute or two: Open WebUI downloads its embedding model
+   before it starts serving, and the proxy returns 502 until it does.
+
+4. **Switch to anonymous mode** — in `deploy/.env`:
+
+   ```ini
+   ENABLE_SIGNUP=false
+   TRUSTED_EMAIL_HEADER=X-User-Email
+   TRUSTED_NAME_HEADER=X-User-Name
+   ```
+
+   then `docker compose -f deploy/docker-compose.local.yml --env-file deploy/.env up -d`.
+
+5. **Open `http://localhost:8080`**, go to Chat assistant → Open WebUI. You
+   should land in a chat with no login screen. A second browser profile gets a
+   different `kyb_anon` cookie and therefore a different, empty chat list.
+
+Stop the stack with
+`docker compose -f deploy/docker-compose.local.yml down`; add `-v` to discard
+the accounts and chat history as well.
+
+### Reaching the admin account once trusted headers are on
+
+Trusted-header mode replaces password login entirely — `/api/v1/auths/signin`
+rejects any request that does not carry the header, so the admin password is
+unusable while the mode is active. Admin access means presenting the admin's
+address in the header, which only something inside the trust boundary may do:
+
+```bash
+docker exec kybele-open-webui curl -s -X POST http://localhost:8080/api/v1/auths/signin \
+  -H 'Content-Type: application/json' -H 'X-User-Email: admin@kybele.local' \
+  -d '{"email":"x","password":"x"}'
+```
+
+In production, do the equivalent over an SSH tunnel to the loopback port. This
+is also the clearest demonstration of why that port must never be exposed: the
+header is the whole of the authentication.
+
+Related: do **not** set `ENABLE_PASSWORD_AUTH=false` to "harden" a
+trusted-header deployment. The signin endpoint checks it first and returns 403
+before it ever reads the header, which locks everyone out, guests included.
+
+## First run in production, in this order
 
 The order matters: **the first account Open WebUI creates becomes the admin.**
 Bring the service up with trusted-header auth switched off, claim the admin
@@ -84,6 +170,12 @@ address from it — `anon-<id>@anon.kybele.invalid` — which it sends as
 - no login screen for guests;
 - each browser gets its own private chat history;
 - nobody can read anybody else's conversations.
+
+One more setting follows from this: `BYPASS_MODEL_ACCESS_CONTROL=true`. Models
+discovered from the backend are admin-only until explicitly granted, and with
+every visitor a guest there is nobody to grant them to — without it the chat
+loads correctly but the model picker is empty and nothing can be sent. Turn it
+off only once real users and tiered model access exist.
 
 Two consequences to keep in mind:
 

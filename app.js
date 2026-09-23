@@ -1,7 +1,9 @@
 const API_BASE='https://qa.dev.sibils.org/api';
-// Address of the separately deployed Open WebUI instance, e.g. 'https://chat.example.org/'.
-// Leave empty to show the unconfigured state instead of a blank frame. See deploy/README.md.
-const CHAT_EMBED_URL='';
+// Address of the separately deployed Open WebUI instance. Host-conditional so a
+// local stack works out of the box without the localhost value ever reaching
+// production; fill in the production origin before deploying. Empty shows the
+// unconfigured state instead of a blank frame. See deploy/README.md.
+const CHAT_EMBED_URL=location.hostname==='localhost'||location.hostname==='127.0.0.1'?'http://localhost:8081/':'';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const state={chat:[],archives:new Map(),lessons:new Map()};
 const titles={ask:'Ask the literature',chat:'Chat assistant',batch:'Batch analysis',system:'System overview',training:'Training'};
