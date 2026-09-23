@@ -1,0 +1,84 @@
+# Local development stack: Open WebUI + nginx, mirroring the production
+# topology from docker-compose.yml and nginx/kybele.conf.
+#
+#   http://localhost:8080   static KYBELE UI (this repo, bind-mounted)
+#   http://localhost:8081   Open WebUI, behind the same identity seam
+#
+# Start it with deploy/README.md's "Run it locally" section — the order of the
+# first two steps decides who becomes admin.
+#
+#   docker compose -f deploy/docker-compose.local.yml --env-file deploy/.env up -d
+
+services:
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: kybele-open-webui
+    restart: unless-stopped
+    # No host port: reachable only through the proxy, as in production.
+    expose:
+      - "8080"
+    volumes:
+      - open-webui:/app/backend/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - default
+      - llm
+    environment:
+      WEBUI_URL: http://localhost:8081
+      CORS_ALLOW_ORIGIN: http://localhost:8081
+      WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY:?set WEBUI_SECRET_KEY in deploy/.env}
+      # Open WebUI persists most settings to its database on first launch, after
+      # which the stored value wins and env changes are silently ignored. With
+      # the stack defined in compose, deploy/.env must be the source of truth.
+      ENABLE_PERSISTENT_CONFIG: ${ENABLE_PERSISTENT_CONFIG:-false}
+
+      # Model backend: the kybele-middle llama-server container, reached over
+      # its own Docker network by service name. Container-to-container, so it
+      # does not depend on the host loopback or a published port.
+      ENABLE_OPENAI_API: "true"
+      OPENAI_API_BASE_URL: ${OPENAI_API_BASE_URL:-http://llm:8000/v1}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:?set OPENAI_API_KEY in deploy/.env}
+
+      # Ollama on the host, off by default now that kybele-middle serves models.
+      # To use it instead, flip these and start Ollama with OLLAMA_HOST=0.0.0.0
+      # (a container cannot reach the host's loopback).
+      ENABLE_OLLAMA_API: ${ENABLE_OLLAMA_API:-false}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+
+      # Empty during first-run admin registration, set afterwards. Both are
+      # driven from deploy/.env so the switch needs no edit here.
+      WEBUI_AUTH_TRUSTED_EMAIL_HEADER: ${TRUSTED_EMAIL_HEADER:-}
+      WEBUI_AUTH_TRUSTED_NAME_HEADER: ${TRUSTED_NAME_HEADER:-}
+      ENABLE_SIGNUP: ${ENABLE_SIGNUP:-false}
+      # Newly discovered models are admin-only until granted. With every visitor
+      # a guest there is nobody to grant them to, so the model picker would come
+      # up empty. Turn this off only once real users and tiered model access
+      # exist.
+      BYPASS_MODEL_ACCESS_CONTROL: ${BYPASS_MODEL_ACCESS_CONTROL:-true}
+      DEFAULT_USER_ROLE: user
+
+  proxy:
+    image: nginx:alpine
+    container_name: kybele-proxy
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+      - "8081:8081"
+    volumes:
+      - ./nginx/local.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../:/srv/kybele-ui:ro
+    depends_on:
+      - open-webui
+    networks:
+      - default
+
+networks:
+  default:
+  # Created by the kybele-middle compose project; it must be running.
+  llm:
+    external: true
+    name: kybele-middle-mac_default
+
+volumes:
+  open-webui:
