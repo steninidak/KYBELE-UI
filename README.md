@@ -26,3 +26,5 @@ The frontend connects to `https://qa.dev.sibils.org/api`.
 ## Data scope
 
 Terminology and annotations are curated for the Collembola taxonomic group. Results concerning other groups should not be treated as having the same curation guarantees.
+
+## Training
