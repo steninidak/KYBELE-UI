@@ -1,0 +1,47 @@
+# Open WebUI for the KYBELE chat assistant tab.
+#
+# Stage 1 (now): visitors are anonymous. nginx mints a per-browser pseudonymous
+# identity and passes it in a trusted header, so every guest gets a private chat
+# with no login screen.
+# Stage 2 (later): nginx sends the authenticated KYBELE user's email in the same
+# header. Nothing in this file or in the frontend changes.
+#
+# Read deploy/README.md before the first `docker compose up` — the order of the
+# first two steps decides who becomes the admin.
+
+services:
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: kybele-open-webui
+    restart: unless-stopped
+    # Loopback only. A trusted header is exactly as trustworthy as the proxy in
+    # front of it: anything that can reach this port directly can claim any
+    # identity, so it must not be reachable from outside the host.
+    ports:
+      - "127.0.0.1:3000:8080"
+    volumes:
+      - open-webui:/app/backend/data
+    environment:
+      WEBUI_URL: ${WEBUI_URL:?set WEBUI_URL in deploy/.env}
+      CORS_ALLOW_ORIGIN: ${WEBUI_URL:?set WEBUI_URL in deploy/.env}
+      WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY:?set WEBUI_SECRET_KEY in deploy/.env}
+
+      # Identity arrives from the reverse proxy. Comment both out for the
+      # initial admin registration (step 1 of deploy/README.md).
+      WEBUI_AUTH_TRUSTED_EMAIL_HEADER: X-User-Email
+      WEBUI_AUTH_TRUSTED_NAME_HEADER: X-User-Name
+
+      # No public registration form, and auto-created guests are active
+      # immediately — 'pending' would strand them on an approval screen inside
+      # the iframe with no way out.
+      ENABLE_SIGNUP: "false"
+      DEFAULT_USER_ROLE: user
+
+      # Point at your model backend. Left unset on purpose: choosing and wiring
+      # a backend is a separate decision from embedding the UI.
+      # OPENAI_API_BASE_URL: https://api.openai.com/v1
+      # OPENAI_API_KEY: ${OPENAI_API_KEY}
+      # OLLAMA_BASE_URL: http://host.docker.internal:11434
+
+volumes:
+  open-webui:
