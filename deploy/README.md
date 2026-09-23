@@ -39,15 +39,30 @@ storage partitioning keys on the site rather than the origin. `app.js` points
 `CHAT_EMBED_URL` at `http://localhost:8081/` automatically when the page is
 served from localhost, so no edit is needed for local work.
 
-1. **Start a model backend.** With Ollama on the host, it must listen on all
-   interfaces — a container cannot reach the host's loopback:
+1. **Start the model backend.** The default is the `kybele-middle` stack
+   (`llama-server`, service name `llm`):
+
+   ```bash
+   docker compose -f ../kybele-middle/compose.mac.yaml up -d
+   ```
+
+   Open WebUI joins that project's Docker network and reaches it as
+   `http://llm:8000/v1` — container to container, so it does not depend on the
+   host loopback or on the published port. The network is declared `external`
+   in `docker-compose.local.yml`, so **kybele-middle must be running first** or
+   the stack will not start. Copy its `VLLM_API_KEY` into `OPENAI_API_KEY` in
+   `deploy/.env`; `llama-server` rejects unauthenticated requests.
+
+   To use host Ollama instead, set `ENABLE_OLLAMA_API=true` and
+   `ENABLE_OPENAI_API=false` in `deploy/.env` and start it on all interfaces —
+   a container cannot reach the host's loopback:
 
    ```bash
    OLLAMA_HOST=0.0.0.0:11434 ollama serve
    ```
 
-   This exposes Ollama to your local network for as long as it runs. Stop it, or
-   firewall port 11434, when you are done.
+   That exposes Ollama to your local network for as long as it runs; stop it or
+   firewall port 11434 when you are done.
 
 2. **Create `deploy/.env`** from `.env.example`. Generate the key with
    `openssl rand -hex 32`. Start in phase 1:
@@ -88,6 +103,21 @@ served from localhost, so no edit is needed for local work.
 Stop the stack with
 `docker compose -f deploy/docker-compose.local.yml down`; add `-v` to discard
 the accounts and chat history as well.
+
+### Changing settings that Open WebUI has already stored
+
+Most configuration is *PersistentConfig*: Open WebUI writes it to its database
+on first launch, and from then on the stored value wins and the environment
+variable is **silently ignored**. Change a backend URL in `deploy/.env`, restart,
+and nothing happens — the model list stays exactly as it was.
+
+Both compose files therefore set `ENABLE_PERSISTENT_CONFIG=false`, which keeps
+the environment authoritative and makes `deploy/.env` the single source of
+truth. If you would rather manage settings through the admin UI, remove that
+line — but then treat the env block as first-boot seed values only.
+
+Plain environment variables such as `BYPASS_MODEL_ACCESS_CONTROL` and
+`WEBUI_AUTH_TRUSTED_EMAIL_HEADER` are not affected; they are read on every boot.
 
 ### Reaching the admin account once trusted headers are on
 

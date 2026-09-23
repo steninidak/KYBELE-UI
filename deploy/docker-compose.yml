@@ -25,6 +25,10 @@ services:
       WEBUI_URL: ${WEBUI_URL:?set WEBUI_URL in deploy/.env}
       CORS_ALLOW_ORIGIN: ${WEBUI_URL:?set WEBUI_URL in deploy/.env}
       WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY:?set WEBUI_SECRET_KEY in deploy/.env}
+      # Open WebUI persists most settings to its database on first launch, after
+      # which the stored value wins and env changes are silently ignored. With
+      # the stack defined in compose, deploy/.env must be the source of truth.
+      ENABLE_PERSISTENT_CONFIG: ${ENABLE_PERSISTENT_CONFIG:-false}
 
       # Identity arrives from the reverse proxy. Comment both out for the
       # initial admin registration (step 1 of deploy/README.md).

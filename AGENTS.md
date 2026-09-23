@@ -4,7 +4,7 @@
 
 KYBELE UI is a dependency-free static web application for exploring curated Collembola literature through the SIBiLS QA API. It runs directly in the browser; there is no package manager, bundler, framework, or backend in this repository.
 
-Two services are consumed but not contained here: the SIBiLS QA API, and an Open WebUI instance embedded in the chat view. `deploy/` holds the configuration for the latter; it is never served as part of the site.
+Three services are consumed but not contained here: the SIBiLS QA API, an Open WebUI instance embedded in the chat view, and the model backend Open WebUI talks to. `deploy/` holds the configuration for the last two; it is never served as part of the site.
 
 ## Repository map
 
@@ -19,6 +19,9 @@ Two services are consumed but not contained here: the SIBiLS QA API, and an Open
 - `training/` — authored lesson Markdown plus the generated `index.json` manifest.
 - `tools/build_training_index.py` — regenerates that manifest. Standard library only.
 - `deploy/` — Docker Compose, nginx, and setup notes for the embedded Open WebUI service. Not part of the static site.
+  - `docker-compose.yml` / `nginx/kybele.conf` — production topology.
+  - `docker-compose.local.yml` / `nginx/local.conf` — the same topology on one machine.
+  - `.env` holds secrets and is git-ignored; `.env.example` is the template. Never commit `.env`.
 
 ## Running and validation
 
@@ -29,6 +32,14 @@ python3 -m http.server 8000
 ```
 
 Open `http://localhost:8000`. Do not test the application by opening `index.html` as a `file://` URL.
+
+That is enough for everything except the embedded chat. To work on that sub-tab, run the local stack instead — nginx serving the site alongside Open WebUI, mirroring production:
+
+```bash
+docker compose -f deploy/docker-compose.local.yml --env-file deploy/.env up -d
+```
+
+`http://localhost:8080` serves the UI and `http://localhost:8081` serves Open WebUI. Both are `localhost`, which keeps the iframe same-site. First boot returns 502 for a minute or two while Open WebUI downloads its embedding model. Stop with `down`, or `down -v` to discard guest accounts and chat history.
 
 Minimum validation after changes:
 
@@ -89,9 +100,19 @@ Training pages are authored by people and are labelled as such in the interface.
 
 ## Embedded chat assistant
 
-The chat view has two sub-tabs. **KYBELE QA** is the built-in SIBiLS assistant described below and must keep working unchanged. **Open WebUI** is an `<iframe>` pointing at `CHAT_EMBED_URL` in `app.js`, empty by default; the frame is mounted on first activation so the service is not hit by every page view.
+The chat view has two sub-tabs. **KYBELE QA** is the built-in SIBiLS assistant described below and must keep working unchanged. **Open WebUI** is an `<iframe>` pointing at `CHAT_EMBED_URL` in `app.js`; the frame is mounted on first activation so the service is not hit by every page view. `CHAT_EMBED_URL` resolves to the local stack when the page is served from localhost and is otherwise empty, which shows the unconfigured card rather than a blank frame — fill in the production origin before deploying.
 
-Open WebUI is deployed separately, on a subdomain of the main site — it does not serve reliably under a subpath, and a cross-site host loses its session cookie inside the iframe. Identity arrives from the reverse proxy as a trusted header: a per-browser pseudonymous address today, an authenticated KYBELE user later. Do not replace that with `WEBUI_AUTH=False` on a public deployment; that is single-user mode and exposes every visitor's conversations to every other visitor. See `deploy/README.md`.
+Open WebUI is deployed separately, on a subdomain of the main site — it does not serve reliably under a subpath, and a cross-site host loses its session cookie inside the iframe. Identity arrives from the reverse proxy as a trusted header: a per-browser pseudonymous address today, an authenticated KYBELE user later.
+
+Configuration lives in `deploy/`, and these are the parts that fail quietly if changed carelessly:
+
+- **`ENABLE_PERSISTENT_CONFIG=false` must stay set.** Open WebUI otherwise writes settings to its database on first launch and silently ignores the environment from then on, so an edited backend URL simply does nothing. The compose files are the source of truth.
+- **`WEBUI_AUTH=False` is not an anonymous mode.** It is single-user mode: every visitor shares one account and sees everyone else's conversations. Never use it on a shared deployment.
+- **Trusted-header mode replaces password login entirely.** Signin rejects any request without the header, so admin access means presenting the admin address in the header from inside the trust boundary (`docker exec`, or an SSH tunnel to the loopback port in production). Do not set `ENABLE_PASSWORD_AUTH=false` on top of it — signin checks that first and locks everyone out, guests included.
+- **`BYPASS_MODEL_ACCESS_CONTROL=true` is required while every visitor is a guest.** Discovered models are admin-only until granted, and with no real users to grant them to the model picker comes up empty.
+- **Never expose the Open WebUI port directly.** The trusted header is the whole of the authentication; anything that reaches the container can claim any identity.
+
+The model backend is the separate `kybele-middle` stack, reached container-to-container as `http://llm:8000/v1` over its Docker network. That network is declared `external`, so kybele-middle must be running before this stack starts. Host Ollama is a documented fallback. See `deploy/README.md` for the full procedure.
 
 ## Scientific scope and safety
 
