@@ -1,9 +1,15 @@
 const API_BASE='https://qa.dev.sibils.org/api';
+// Address of the separately deployed Open WebUI instance, e.g. 'https://chat.example.org/'.
+// Leave empty to show the unconfigured state instead of a blank frame. See deploy/README.md.
+const CHAT_EMBED_URL='';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
-const state={chat:[],archives:new Map()};
-const titles={ask:'Ask the literature',chat:'Chat assistant',batch:'Batch analysis',system:'System overview'};
+const state={chat:[],archives:new Map(),lessons:new Map()};
+const titles={ask:'Ask the literature',chat:'Chat assistant',batch:'Batch analysis',system:'System overview',training:'Training'};
 
-$$('.nav-item').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.view)));
+$$('.nav-item').forEach(b=>b.addEventListener('click',()=>navigate(b.dataset.view)));
+$$('[data-chat-tab]').forEach(b=>b.addEventListener('click',()=>showChatTab(b.dataset.chatTab)));
+$('.subtabs').addEventListener('keydown',moveChatTab);
+addEventListener('hashchange',applyRoute);
 $$('[data-prompt]').forEach(b=>b.addEventListener('click',()=>{$('#questionInput').value=b.dataset.prompt;$('#questionInput').focus()}));
 $('#refreshStatus').addEventListener('click',loadSystemData);
 $('#qaForm').addEventListener('submit',submitQuestion);
@@ -13,8 +19,19 @@ $('#clearChat').addEventListener('click',clearChat);
 $('#chatInput').addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();$('#chatForm').requestSubmit()}});
 document.addEventListener('click',event=>{const button=event.target.closest('[data-dwca]');if(button)downloadDwCA(state.archives.get(button.dataset.dwca))});
 loadSystemData();
+if(CHAT_EMBED_URL){const link=$('#chatEmbedLink');link.href=CHAT_EMBED_URL;link.hidden=false}
+applyRoute();
 
 function showView(name){$$('.nav-item').forEach(x=>x.classList.toggle('active',x.dataset.view===name));$$('[data-view-panel]').forEach(x=>{const active=x.dataset.viewPanel===name;x.hidden=!active;x.classList.toggle('active',active)});$('#pageTitle').textContent=titles[name];scrollTo({top:0,behavior:'smooth'})}
+
+function navigate(view,slug){const next=slug?`#${view}/${encodeURIComponent(slug)}`:`#${view}`;if(location.hash===next)applyRoute();else location.hash=next}
+function parseHash(){const raw=location.hash.replace(/^#\/?/,''),[view,slug]=raw.split('/');if(!raw)return{view:'ask',slug:''};return titles[view]?{view,slug:slug?decodeURIComponent(slug):''}:null}
+function applyRoute(){const route=parseHash();if(!route)return;showView(route.view);if(route.view==='training')loadTraining(route.slug)}
+
+function showChatTab(name){$$('[data-chat-tab]').forEach(x=>{const active=x.dataset.chatTab===name;x.classList.toggle('active',active);x.setAttribute('aria-selected',String(active))});$$('[data-chat-panel]').forEach(x=>{x.hidden=x.dataset.chatPanel!==name});if(name==='embed')mountChatEmbed()}
+function moveChatTab(event){if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return;const tabs=$$('[data-chat-tab]'),index=tabs.indexOf(document.activeElement);if(index<0)return;event.preventDefault();const next=tabs[(index+(event.key==='ArrowRight'?1:tabs.length-1))%tabs.length];next.focus();showChatTab(next.dataset.chatTab)}
+// The frame is mounted on first use so the Open WebUI service is not hit by every page view.
+function mountChatEmbed(){const frame=$('#chatEmbed');if(!CHAT_EMBED_URL||frame.src)return;frame.src=CHAT_EMBED_URL;$('#chatEmbedFrame').hidden=false;$('#chatEmbedEmpty').hidden=true}
 
 async function loadSystemData(){setStatus('loading','Connecting','Checking the QA service…');try{[state.health,state.retrieval]=await Promise.all([request('/health'),request('/retrieval-info')]);const h=state.health,ready=h.status==='healthy'&&h.ready;setStatus(ready?'healthy':'loading',ready?'Service ready':'Starting up',ready?`${(h.config?.inference_mode||'API').toUpperCase()} inference · ${shortModel(h.config?.generative_model)}`:'The pipeline is still initializing.');renderSystem()}catch(e){setStatus('error','Unavailable',e.message);$('#systemContent').innerHTML=errorCard(e)}}
 
@@ -59,3 +76,15 @@ function downloadDwCA(bundle){if(!bundle)return;const {data,records}=bundle,head
 function tsv(value){return String(value??'').replace(/[\t\r\n]+/g,' ').trim()}function xml(value){return esc(value)}
 function zipStore(files){const encoder=new TextEncoder(),locals=[],centrals=[];let offset=0;Object.entries(files).forEach(([name,content])=>{const n=encoder.encode(name),d=encoder.encode(content),crc=crc32(d),local=new Uint8Array(30+n.length+d.length),lv=new DataView(local.buffer);lv.setUint32(0,0x04034b50,true);lv.setUint16(4,20,true);lv.setUint16(6,0x0800,true);lv.setUint32(14,crc,true);lv.setUint32(18,d.length,true);lv.setUint32(22,d.length,true);lv.setUint16(26,n.length,true);local.set(n,30);local.set(d,30+n.length);locals.push(local);const central=new Uint8Array(46+n.length),cv=new DataView(central.buffer);cv.setUint32(0,0x02014b50,true);cv.setUint16(4,20,true);cv.setUint16(6,20,true);cv.setUint16(8,0x0800,true);cv.setUint32(16,crc,true);cv.setUint32(20,d.length,true);cv.setUint32(24,d.length,true);cv.setUint16(28,n.length,true);cv.setUint32(42,offset,true);central.set(n,46);centrals.push(central);offset+=local.length});const centralSize=centrals.reduce((sum,item)=>sum+item.length,0),end=new Uint8Array(22),ev=new DataView(end.buffer);ev.setUint32(0,0x06054b50,true);ev.setUint16(8,centrals.length,true);ev.setUint16(10,centrals.length,true);ev.setUint32(12,centralSize,true);ev.setUint32(16,offset,true);return new Blob([...locals,...centrals,end],{type:'application/zip'})}
 function crc32(bytes){let crc=0xffffffff;for(const byte of bytes){crc^=byte;for(let bit=0;bit<8;bit++)crc=(crc>>>1)^((crc&1)?0xedb88320:0)}return(crc^0xffffffff)>>>0}
+
+async function loadTraining(slug=''){const list=$('#trainingList'),article=$('#trainingContent'),toc=$('#trainingToc');if(!state.training){article.innerHTML='<div class="loading-card"><span class="loader"></span><strong>Loading training material\u2026</strong></div>';try{state.training=await fetchLocal('./training/index.json',true)}catch(error){list.innerHTML='';toc.hidden=true;article.innerHTML=errorCard(error);return}}
+const lessons=state.training;if(!lessons.length){list.innerHTML='';toc.hidden=true;article.innerHTML='<div class="empty-card"><strong>No lessons yet</strong><small>Add a Markdown file to <code>training/</code>, then run <code>python3 tools/build_training_index.py</code>.</small></div>';return}
+const entry=lessons.find(lesson=>lesson.slug===slug)||lessons[0];renderTrainingList(lessons,entry.slug);if(state.lesson!==entry.slug){state.lesson=entry.slug;openLesson(entry)}}
+
+function renderTrainingList(lessons,active){$('#trainingList').innerHTML=lessons.map(lesson=>`<a class="training-link${lesson.slug===active?' active':''}" href="#training/${encodeURIComponent(lesson.slug)}"${lesson.slug===active?' aria-current="page"':''}><strong>${esc(lesson.title)}</strong>${lesson.summary?`<small>${esc(lesson.summary)}</small>`:''}${lesson.tags?.length?`<span>${lesson.tags.map(esc).join(' \u00b7 ')}</span>`:''}</a>`).join('')}
+
+async function openLesson(entry){const article=$('#trainingContent'),toc=$('#trainingToc');toc.hidden=true;article.innerHTML=`<div class="loading-card"><span class="loader"></span><strong>Loading ${esc(entry.title)}\u2026</strong></div>`;try{if(!state.lessons.has(entry.slug))state.lessons.set(entry.slug,parseLesson(await fetchLocal(`./training/${entry.file}`)));const {meta,html,headings}=state.lessons.get(entry.slug);article.innerHTML=`<header class="training-header"><p class="kicker">Authored lesson</p><h2>${esc(meta.title||entry.title)}</h2>${meta.updated?`<small>Updated ${esc(meta.updated)}</small>`:''}</header><div class="markdown">${html}</div>`;renderToc(headings)}catch(error){article.innerHTML=errorCard(error)}}
+
+function parseLesson(text){const {meta,body}=parseFrontMatter(text),{html,headings}=renderMarkdown(body);return{meta,html,headings}}
+function renderToc(headings){const toc=$('#trainingToc'),items=headings.filter(heading=>heading.level===2);toc.hidden=!items.length;if(items.length)toc.innerHTML=`<p class="kicker">On this page</p>${items.map(heading=>`<a href="#${heading.id}">${esc(heading.label)}</a>`).join('')}`}
+async function fetchLocal(path,json=false){const response=await fetch(path,{cache:'no-cache'});if(!response.ok)throw new Error(`Could not load ${path} (HTTP ${response.status}).`);return json?response.json():response.text()}

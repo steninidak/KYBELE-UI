@@ -4,15 +4,21 @@
 
 KYBELE UI is a dependency-free static web application for exploring curated Collembola literature through the SIBiLS QA API. It runs directly in the browser; there is no package manager, bundler, framework, or backend in this repository.
 
+Two services are consumed but not contained here: the SIBiLS QA API, and an Open WebUI instance embedded in the chat view. `deploy/` holds the configuration for the latter; it is never served as part of the site.
+
 ## Repository map
 
-- `index.html` — application structure and all four views: literature search, chat, batch analysis, and system overview.
-- `app.js` — API client, UI state, rendering, conversational follow-up resolution, and conditional Darwin Core Archive generation.
+- `index.html` — application structure and all five views: literature search, chat, batch analysis, system overview, and training.
+- `app.js` — API client, hash routing, UI state, rendering, conversational follow-up resolution, training loader, and conditional Darwin Core Archive generation.
+- `markdown.js` — escape-first Markdown renderer for training lessons. Loaded before `app.js` and reuses its `esc()` and `slug()` helpers.
 - `styles.css` — core layout and component styling.
 - `brand.css` — KYBELE logo treatment and palette overrides. It intentionally loads after `styles.css`.
 - `kybele-logo.png` — original logo; preserve it unchanged.
 - `kybele-logo-transparent.png` — transparent derivative used by the UI.
 - `README.md` — user-facing project summary and local run instructions.
+- `training/` — authored lesson Markdown plus the generated `index.json` manifest.
+- `tools/build_training_index.py` — regenerates that manifest. Standard library only.
+- `deploy/` — Docker Compose, nginx, and setup notes for the embedded Open WebUI service. Not part of the static site.
 
 ## Running and validation
 
@@ -27,7 +33,7 @@ Open `http://localhost:8000`. Do not test the application by opening `index.html
 Minimum validation after changes:
 
 ```bash
-node --check app.js
+node --check app.js markdown.js
 python3 - <<'PY'
 from html.parser import HTMLParser
 from pathlib import Path
@@ -36,6 +42,12 @@ p.feed(Path("index.html").read_text())
 p.close()
 print("HTML parsed successfully")
 PY
+```
+
+After adding, renaming, or removing a lesson, regenerate the manifest:
+
+```bash
+python3 tools/build_training_index.py
 ```
 
 For layout changes, also check desktop and mobile widths in a browser. For API changes, test at least one real Collembola question and confirm that errors remain visible to the user.
@@ -60,6 +72,26 @@ Used endpoints:
 Do not restore the retired LAN endpoint or make the production endpoint silently configurable. Preserve the API's `collection_results[].answers[].docs[]` response structure when updating renderers.
 
 The chatbot must send the user's taxonomic question as the retrieval query. Do not prepend behavioral instructions, role labels, or full conversation transcripts: these contaminate retrieval. Conversational context is used only to resolve explicit follow-up references such as “it,” “this species,” or “that taxon.” Dense retrieval falls back to sparse retrieval when no collection results are returned.
+
+## Views and routing
+
+Views are addressed by hash: `#ask`, `#chat`, `#batch`, `#system`, `#training`, and `#training/<slug>` for one lesson. An unrecognised hash is left alone rather than forced back to `#ask`, so in-page heading anchors inside a lesson keep working. Every entry in `titles` must have a matching `data-view` button and `data-view-panel` section.
+
+## Training content
+
+Lessons are Markdown files in `training/`, named `NN-slug.md`; the numeric prefix orders the folder and is stripped from the slug. Optional front matter carries `title`, `summary`, `order`, `tags`, and `updated`.
+
+`training/index.json` is generated — never hand-edit it. Static hosting has no directory listing, so the manifest is what the app actually fetches.
+
+`markdown.js` escapes the whole source before applying any rule, so a lesson can never inject markup. Keep it that way: no raw-HTML passthrough, and keep the `mdURL()` scheme allowlist (`http:`, `https:`, `mailto:`, relative paths, base64 image data URLs). Extend the renderer rather than adding a Markdown library.
+
+Training pages are authored by people and are labelled as such in the interface. They are not pipeline output, and the Collembola curation boundary still applies to their claims.
+
+## Embedded chat assistant
+
+The chat view has two sub-tabs. **KYBELE QA** is the built-in SIBiLS assistant described below and must keep working unchanged. **Open WebUI** is an `<iframe>` pointing at `CHAT_EMBED_URL` in `app.js`, empty by default; the frame is mounted on first activation so the service is not hit by every page view.
+
+Open WebUI is deployed separately, on a subdomain of the main site — it does not serve reliably under a subpath, and a cross-site host loses its session cookie inside the iframe. Identity arrives from the reverse proxy as a trusted header: a per-browser pseudonymous address today, an authenticated KYBELE user later. Do not replace that with `WEBUI_AUTH=False` on a public deployment; that is single-user mode and exposes every visitor's conversations to every other visitor. See `deploy/README.md`.
 
 ## Scientific scope and safety
 
