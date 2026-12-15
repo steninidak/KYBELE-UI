@@ -3,7 +3,7 @@ title: Getting started with KYBELE
 summary: What each view does, and how to phrase a question that the curated literature can answer.
 order: 1
 tags: basics, orientation
-updated: 2026-09-23
+updated: 2026-12-15
 ---
 
 # Getting started with KYBELE
@@ -19,7 +19,7 @@ each answer carries the sources it came from.
 | Ask the literature | You have one question and want ranked evidence with source documents. |
 | Chat assistant | You want to work through a topic in turns, or use the full Open WebUI chat. |
 | Batch analysis | You have a list of questions and want extractive answers in one pass. |
-| System overview | You want to see which models and retrieval strategy are live. |
+| System overview | You want to see which models are live and how each search depth works. |
 | Training | You are here. |
 
 ## Writing a question that retrieves well
@@ -50,15 +50,23 @@ reliability. Treat anything outside Collembola as unverified.
 Generated taxonomic structures — including Darwin Core Archive exports — are
 *candidates for expert review*, never finished records.
 
-## Retrieval controls
+## Search controls
 
-- **Dense + reranked** — semantic matching, best for conceptual questions.
-- **Sparse / BM25** — literal term matching, best when you know the exact term used in print.
-- **Retrieve** — how many documents to pull before reranking.
-- **Keep** — how many answers to show.
+- **Search depth: Fast** — the default. Each collection is searched twice: once with
+  the SIBiLS query parser's concept-annotated query, once with a plain search of your
+  words. The candidates are merged and reranked against your question.
+- **Search depth: Deep** — adds searches written by the language model from your
+  question. Slower, and the extra searches are kept only when they match the question
+  about as well as the plain ones.
+- **Retrieve** — how many documents each search pulls before reranking.
+- **Keep** — how many of the reranked documents the answer is written from.
 
-If dense retrieval returns nothing, the chat assistant retries with sparse retrieval
-automatically.
+Each result shows the depth that actually ran. When the service does less than you
+asked — the deep searches were skipped, or the language model was too slow and an
+extractive answer was given instead — a note on the result says so. The **System
+overview** shows how each depth works and the service's own measurements.
+
+The chat assistant always uses fast search.
 
 ## Next
 

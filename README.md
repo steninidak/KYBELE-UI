@@ -6,7 +6,7 @@ A browser-based research workspace for querying curated Collembola literature th
 
 - Multi-collection literature search across MEDLINE, PMC, and Plazi
 - Conversational Collembola research assistant, alongside an embedded Open WebUI chat workspace
-- Dense and sparse retrieval controls
+- Fast and deep search controls, with the service's own notes when it does less than asked
 - Batch question processing
 - Source-document links and live service metadata
 - On-request Darwin Core Archive export for suitable taxonomic results

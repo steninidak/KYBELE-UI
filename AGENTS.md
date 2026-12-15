@@ -82,7 +82,9 @@ Used endpoints:
 
 Do not restore the retired LAN endpoint or make the production endpoint silently configurable. Preserve the API's `collection_results[].answers[].docs[]` response structure when updating renderers.
 
-The chatbot must send the user's taxonomic question as the retrieval query. Do not prepend behavioral instructions, role labels, or full conversation transcripts: these contaminate retrieval. Conversational context is used only to resolve explicit follow-up references such as “it,” “this species,” or “that taxon.” Dense retrieval falls back to sparse retrieval when no collection results are returned.
+Search effort is set with `depth`: `fast` (the default) or `deep`, which adds searches written by the language model. The old `retrieval` parameter (`dense`/`sparse`) is accepted and ignored by the API, so do not send it or offer it as a control. Each collection result reports `depth_used` and `mode_used`, which can be lower than asked; `notes[].message` then says why and must be shown as given. A response whose `collection_results` is empty and whose `error` is set is a failed request, not an empty result, and must be shown as an error. `/health` and `/retrieval-info` describe the service itself; render what they return rather than hard-coding a pipeline description. When the UI and the API disagree, the live OpenAPI document at `https://qa.dev.sibils.org/api/openapi.json` is the reference.
+
+The chatbot must send the user's taxonomic question as the retrieval query. Do not prepend behavioral instructions, role labels, or full conversation transcripts: these contaminate retrieval. Conversational context is used only to resolve explicit follow-up references such as “it,” “this species,” or “that taxon.” The chatbot makes one fast-depth request per question; there is no retry with a different retrieval mode.
 
 ## Views and routing
 
