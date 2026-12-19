@@ -1,0 +1,48 @@
+# SearXNG for the KYBELE · SIBiLS pipe (deploy/openwebui/kybele_sibils_pipe.py).
+# Reached only by Open WebUI over the compose network at http://searxng:8080;
+# no port is published. The secret comes from SEARXNG_SECRET in deploy/.env.
+use_default_settings: true
+
+general:
+  instance_name: "KYBELE search"
+  # Wikimedia's API policy requires a contact; the Wikipedia engine will not
+  # load without one. Use the project's public site, never a personal address.
+  contact_url: "https://kybele-ai.eu/"
+
+server:
+  # Internal-only instance with a single client: the bot limiter would
+  # throttle the pipe and needs a Redis/Valkey it does not have here.
+  limiter: false
+  image_proxy: false
+  public_instance: false
+
+search:
+  safe_search: 0
+  formats:
+    - html
+    - json
+
+outgoing:
+  # The default 3 s drops most engines from this network; the pipe waits longer.
+  request_timeout: 8.0
+  max_request_timeout: 15.0
+
+# General web engines. The pipe asks for its own list (WEB_ENGINES valve), so
+# these only matter for searches without an explicit engine list.
+engines:
+  - name: bing
+    disabled: false
+  # Brave's result links come back as unresolved /go/v1 redirects: uncitable.
+  - name: brave
+    disabled: true
+  - name: duckduckgo
+    disabled: false
+  # Google times out or answers "access denied" from this network.
+  - name: google
+    disabled: true
+  - name: google cse
+    disabled: true
+  - name: wikipedia
+    disabled: false
+  - name: wikispecies
+    disabled: false

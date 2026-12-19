@@ -1,0 +1,86 @@
+# Single-VM deployment on a private network, addressed by IP (no domain, no TLS).
+#
+#   http://${PUBLIC_HOST}          static KYBELE UI (this repo, bind-mounted)
+#   http://${PUBLIC_HOST}:8081     Open WebUI, behind the trusted-header seam
+#
+# Both share one IP, so the iframe is same-site (cookies ignore the port), just
+# like the localhost stack. The model backend is kybele-middle's vLLM service on
+# a separate GPU VM, reached over the network at OPENAI_API_BASE_URL.
+#
+#   sudo docker compose -f deploy/docker-compose.lan.yml --env-file deploy/.env up -d
+#
+# See "Deploy on a private network by IP" in deploy/README.md for the first-run
+# order: the first account created becomes the admin.
+
+services:
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: kybele-open-webui
+    restart: unless-stopped
+    # No host port: reachable only through the proxy. The trusted header is the
+    # whole of the authentication, so the container must never be exposed.
+    expose:
+      - "8080"
+    volumes:
+      - open-webui:/app/backend/data
+    environment:
+      # Default to the LAN address; deploy/.env overrides both when Open WebUI is
+      # also published (e.g. https://chat.kybele-ai.eu through the tunnel).
+      # CORS_ALLOW_ORIGIN takes several origins separated by ';'.
+      WEBUI_URL: ${WEBUI_URL:-http://${PUBLIC_HOST:?set PUBLIC_HOST in deploy/.env}:${CHAT_PORT:-8081}}
+      CORS_ALLOW_ORIGIN: ${CORS_ALLOW_ORIGIN:-http://${PUBLIC_HOST}:${CHAT_PORT:-8081}}
+      WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY:?set WEBUI_SECRET_KEY in deploy/.env}
+      # Keep deploy/.env authoritative; see deploy/README.md.
+      ENABLE_PERSISTENT_CONFIG: ${ENABLE_PERSISTENT_CONFIG:-false}
+
+      # Model backend: kybele-middle vLLM on the GPU VM. Its API key is the
+      # VLLM_API_KEY from that machine's .env.
+      ENABLE_OPENAI_API: "true"
+      OPENAI_API_BASE_URL: ${OPENAI_API_BASE_URL:?set OPENAI_API_BASE_URL in deploy/.env}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:?set OPENAI_API_KEY in deploy/.env}
+      ENABLE_OLLAMA_API: "false"
+      # vLLM runs without --enable-auto-tool-choice, so it rejects requests that
+      # carry tools. Open WebUI defaults to native function calling and sends
+      # its built-in tools with every chat; legacy mode sends none.
+      DEFAULT_MODEL_PARAMS: ${DEFAULT_MODEL_PARAMS:-{"function_calling":"legacy"}}
+
+      # Empty during first-run admin registration, set afterwards.
+      WEBUI_AUTH_TRUSTED_EMAIL_HEADER: ${TRUSTED_EMAIL_HEADER:-}
+      WEBUI_AUTH_TRUSTED_NAME_HEADER: ${TRUSTED_NAME_HEADER:-}
+      ENABLE_SIGNUP: ${ENABLE_SIGNUP:-false}
+      BYPASS_MODEL_ACCESS_CONTROL: ${BYPASS_MODEL_ACCESS_CONTROL:-true}
+      DEFAULT_USER_ROLE: user
+
+  # Web search for the KYBELE · SIBiLS pipe. Internal only: no published port,
+  # so only containers on this compose network (Open WebUI) can query it.
+  searxng:
+    image: searxng/searxng:latest
+    container_name: kybele-searxng
+    restart: unless-stopped
+    expose:
+      - "8080"
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?set SEARXNG_SECRET in deploy/.env (openssl rand -hex 32)}
+      SEARXNG_BASE_URL: http://searxng:8080/
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+
+  proxy:
+    image: nginx:alpine
+    container_name: kybele-proxy
+    restart: unless-stopped
+    ports:
+      - "${UI_PORT:-80}:8080"
+      - "${CHAT_PORT:-8081}:8081"
+    environment:
+      # Substituted into the template by the nginx image's entrypoint. Only
+      # these names are replaced; nginx's own $variables are left alone.
+      UI_ORIGIN: ${UI_ORIGIN:?set UI_ORIGIN in deploy/.env}
+    volumes:
+      - ./nginx/lan.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ../:/srv/kybele-ui:ro
+    depends_on:
+      - open-webui
+
+volumes:
+  open-webui:
