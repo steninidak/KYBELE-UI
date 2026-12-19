@@ -1,0 +1,74 @@
+# nginx for deploy/docker-compose.lan.yml: one VM, addressed by IP, plain http.
+# Same identity seam as kybele.conf. ${UI_ORIGIN} is filled in from the
+# container environment by the nginx image's entrypoint.
+#
+#   :8080 (published as UI_PORT)    static KYBELE UI
+#   :8081 (published as CHAT_PORT)  Open WebUI
+
+map $cookie_kyb_anon $anon_id {
+    ""      $request_id;
+    default $cookie_kyb_anon;
+}
+
+map $cookie_kyb_anon $anon_cookie {
+    # No Secure flag: plain http on a private network.
+    ""      "kyb_anon=$request_id; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly";
+    default "";
+}
+
+server {
+    listen 8080 default_server;
+    server_name _;
+
+    root /srv/kybele-ui;
+    index index.html;
+
+    # The repo is bind-mounted whole; do not serve .git, deploy/.env or the
+    # deployment configuration.
+    location ~ /\. { deny all; }
+    location /deploy/ { deny all; }
+    location /tools/ { deny all; }
+
+    # Revalidate on every load (cheap: ETag answers 304), so a redeployed page
+    # never runs with a stylesheet or logo cached from an older version.
+    location / {
+        add_header Cache-Control "no-cache";
+        try_files $uri $uri/ =404;
+    }
+
+    location /training/ {
+        add_header Cache-Control "no-cache";
+    }
+}
+
+server {
+    listen 8081 default_server;
+    server_name _;
+
+    add_header Content-Security-Policy "frame-ancestors 'self' ${UI_ORIGIN}" always;
+    add_header Set-Cookie $anon_cookie;
+
+    client_max_body_size 64m;
+
+    location / {
+        proxy_pass http://open-webui:8080;
+
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade    $http_upgrade;
+        proxy_set_header Connection "upgrade";
+
+        proxy_set_header Host              $http_host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # The identity seam. Set here, never forwarded from the client.
+        proxy_set_header X-User-Email "anon-$anon_id@anon.kybele.invalid";
+        proxy_set_header X-User-Name  "KYBELE guest";
+
+        proxy_buffering off;
+        proxy_read_timeout 600s;
+
+        proxy_hide_header X-Frame-Options;
+    }
+}

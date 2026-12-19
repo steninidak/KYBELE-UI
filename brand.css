@@ -113,3 +113,250 @@
     width: 240px;
   }
 }
+
+/* About KYBELE view and partner footer */
+.about-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  margin-top: 30px;
+}
+
+.about-card p,
+.about-list {
+  margin: 0 0 12px;
+  color: var(--ink);
+  line-height: 1.65;
+}
+
+.about-list {
+  padding-left: 20px;
+}
+
+.about-list li + li {
+  margin-top: 8px;
+}
+
+.about-funding {
+  border-color: rgba(233, 120, 63, 0.35);
+  background: linear-gradient(120deg, #fff 0%, #fff7ee 100%);
+}
+
+.about-card a {
+  color: var(--forest);
+}
+
+.site-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: stretch;
+  margin-top: 56px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
+.footer-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 0 26px;
+}
+
+.footer-group + .footer-group {
+  border-left: 1px solid var(--line);
+}
+
+.footer-label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.partner-logos {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.partner-logos li {
+  margin: 0;
+}
+
+/* Every logo is drawn inside the same fixed box, whatever its own file size. */
+.partner-logos a {
+  display: block;
+  width: 96px;
+  height: 40px;
+  opacity: 0.9;
+  transition: opacity 0.15s;
+}
+
+.partner-logos a:hover,
+.partner-logos a:focus-visible {
+  opacity: 1;
+}
+
+.partner-logos a:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.partner-logos img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.footer-note {
+  flex-basis: 100%;
+  margin: 16px 0 0;
+  color: var(--muted);
+  font-size: 0.72rem;
+  text-align: center;
+}
+
+.footer-note a {
+  color: var(--forest);
+}
+
+@media (max-width: 680px) {
+  .about-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .about-grid .system-card.wide {
+    grid-column: auto;
+  }
+
+  .site-footer {
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .footer-group {
+    padding: 0;
+  }
+
+  .footer-group + .footer-group {
+    border-left: 0;
+  }
+
+  .partner-logos {
+    gap: 14px;
+  }
+
+  .partner-logos a {
+    width: 80px;
+    height: 34px;
+  }
+
+  .footer-note {
+    margin-top: 0;
+  }
+}
+
+/* Training: presentations & files */
+.training-index > .kicker {
+  margin: 6px 0 -6px;
+}
+
+.material-list {
+  display: grid;
+  gap: 12px;
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.material-card {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.material-badge {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  border-radius: 10px;
+  background: #f1e8ef;
+  color: var(--forest);
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.material-badge[data-ext="pdf"] {
+  background: #fbe5dc;
+  color: #a2401c;
+}
+
+.material-badge[data-ext="ppt"],
+.material-badge[data-ext="pptx"],
+.material-badge[data-ext="odp"],
+.material-badge[data-ext="key"] {
+  background: #fff0d6;
+  color: #8a5300;
+}
+
+.material-body strong {
+  display: block;
+  font: 500 1.05rem Georgia, serif;
+}
+
+.material-body p {
+  margin: 4px 0 0;
+  color: var(--ink);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.material-body small {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.material-actions {
+  display: flex;
+  gap: 14px;
+  white-space: nowrap;
+}
+
+@media (max-width: 680px) {
+  .material-card {
+    grid-template-columns: 46px minmax(0, 1fr);
+  }
+
+  .material-badge {
+    width: 46px;
+    height: 46px;
+  }
+
+  .material-actions {
+    grid-column: 1 / -1;
+  }
+}
+
+.training-toc[hidden] {
+  display: none;
+}

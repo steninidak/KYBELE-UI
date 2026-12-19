@@ -1,7 +1,6 @@
 # Deploying the embedded chat assistant
 
-The Chat assistant tab has two sub-tabs. **KYBELE QA** is the built-in SIBiLS
-assistant and needs nothing here. **Open WebUI** embeds a separately deployed
+The Chat assistant tab embeds a separately deployed
 [Open WebUI](https://github.com/open-webui/open-webui) instance in an iframe.
 Open WebUI is a full server application; it is not part of this repository and
 is not bundled with the static site.
@@ -140,6 +139,142 @@ Related: do **not** set `ENABLE_PASSWORD_AUTH=false` to "harden" a
 trusted-header deployment. The signin endpoint checks it first and returns 403
 before it ever reads the header, which locks everyone out, guests included.
 
+## Deploy on a private network by IP
+
+`docker-compose.lan.yml` and `nginx/lan.conf.template` run the whole site on one
+VM addressed by IP, with no domain and no TLS — currently `10.54.71.153`:
+
+| URL | Serves |
+| --- | --- |
+| `http://10.54.71.153` | the static KYBELE UI (this repo, bind-mounted) |
+| `http://10.54.71.153:8081` | Open WebUI |
+
+Same IP means same site, so the iframe session works as on localhost. nginx
+refuses `/.git`, `/deploy/` and `/tools/` because the repository is served
+whole. `app.js` maps the IP to its Open WebUI origin in `CHAT_EMBED_HOSTS`; add
+an entry there if the VM's address changes.
+
+### SIBiLS model in Open WebUI
+
+The bare model served by vLLM (`qwen8b`) in Open WebUI answers from its training
+alone; it has no access to SIBiLS or the web. `openwebui/kybele_sibils_pipe.py`
+is an Open WebUI pipe function that adds a **KYBELE · SIBiLS literature** entry
+to the model picker. The steps run in a fixed order in code, not through model
+tool-calling (vLLM runs without `--enable-auto-tool-choice`). For each question
+it:
+
+1. takes the user's question as the query. A question mostly in a non-Latin
+   script (e.g. Greek) is first translated to English by the local model, and
+   the query sent is shown. No instructions, role labels or history are added;
+2. runs, in parallel, SIBiLS `POST /qa` in **extractive** mode (exact spans
+   with `answer_score`, `depth: fast`) and a web search: Wikipedia's API
+   queried directly for each scientific name, plus the internal SearXNG with
+   the scientific name as the query. The top pages are fetched and cut down to
+   the sentences that mention the name;
+3. shows SIBiLS spans with confidence and links (SIBiLS `/fetch`, PubMed, PMC)
+   and `notes[].message` verbatim, then the web results, each as Open WebUI
+   citations. Spans below `MIN_SPAN_SCORE` are not shown, but their documents
+   are listed and their passages are still used;
+4. has the local model cross-check both, in English, one bullet per part of
+   the question, each labelled SIBiLS / web / both / conflict. Code then
+   resets every label from the source tags the bullet cites, flags tags that
+   match no source, replaces a "body size" that has no measurement, and lists
+   capitalised terms and measurements that appear in no source ("Not found in
+   any source above");
+5. if the question was not in English, adds a collapsed machine translation of
+   that summary. With the 8B model it is noticeably less accurate than the
+   English text (it has rendered "Distribution" as "diet"), so it is labelled
+   as such.
+
+SIBiLS is the primary, curated source; web text is labelled uncurated. A failed
+SIBiLS request, or an empty `collection_results` with `error` set, is shown as an
+error; the summary is then headed "web sources only". Background tasks (chat
+titles, tags) go to the local model without any search. The local model's URL
+and key come from the container's `OPENAI_API_BASE_URL` / `OPENAI_API_KEY`, and
+the model name from its `/models` list unless the `LLM_MODEL` valve is set, so
+no secret is stored in the function. Everything else (mode, thresholds, budgets,
+engines, Wikipedia editions, blocklist) is a valve under Admin → Functions.
+
+The context is 16,384 tokens: `EVIDENCE_CHARS` (30,000) is split 60/40 between
+SIBiLS and web text, which leaves room for `SUMMARY_TOKENS` (900).
+
+**SearXNG** (`searxng` service, `searxng/settings.yml`) has no published port;
+only containers on the compose network reach it. From this network most engines
+fail: Google, Bing, Qwant, Yahoo and Mwmbl time out, refuse or return nothing;
+Brave returns unusable `/go/v1` links; DuckDuckGo works until it starts asking for
+CAPTCHAs under repeated queries. The pipe therefore asks for `duckduckgo web`,
+`wikipedia`, `wikispecies` and `duckduckgo`, and does not depend on SearXNG for
+Wikipedia. Wikimedia engines need `general.contact_url`, set to the project's
+public site. `SEARXNG_SECRET` in `deploy/.env` signs its sessions.
+
+Install or update it after editing:
+
+```bash
+sudo docker cp deploy/openwebui/kybele_sibils_pipe.py kybele-open-webui:/tmp/
+sudo docker cp deploy/openwebui/install_pipe.py kybele-open-webui:/tmp/
+sudo docker exec kybele-open-webui python3 /tmp/install_pipe.py admin@kybele.local
+```
+
+The function lives in Open WebUI's database (the `open-webui` volume), so it
+survives container recreation but not `down -v`.
+
+### Public access through a Cloudflare Tunnel
+
+The VM has no working public address, so it is published through a Cloudflare
+named tunnel: `cloudflared` runs on the VM as a systemd service (`sudo systemctl
+status cloudflared`) and holds an outbound connection to Cloudflare. Nothing
+listens publicly and no inbound firewall rule is needed. The `kybele-ai.eu`
+zone is on Cloudflare; the tunnel's public hostnames are set in the Zero Trust
+dashboard (Networks → Tunnels → `kybele-ui`):
+
+| Hostname | Service |
+| --- | --- |
+| `kybele-ai.eu`, `www.kybele-ai.eu` | `http://localhost:80` (nginx, static UI) |
+| `chat.kybele-ai.eu` | `http://localhost:8081` (nginx, Open WebUI seam) |
+
+The service type must be HTTP: nginx speaks plain HTTP and Cloudflare
+terminates TLS, so HTTPS here gives a 502. Point the chat hostname at nginx on
+8081, never at the Open WebUI container, so the trusted header is always set by
+nginx. `app.js` maps both UI hostnames to `https://chat.kybele-ai.eu/` in
+`CHAT_EMBED_HOSTS`. In `deploy/.env`, `UI_ORIGIN` lists every origin allowed to
+frame the chat (space-separated), and `WEBUI_URL` / `CORS_ALLOW_ORIGIN` override
+the LAN defaults with the public chat origin (`CORS_ALLOW_ORIGIN` separates
+origins with `;`). The tunnel token lives only in the systemd unit; rotate it
+from the dashboard if it leaks.
+
+The model backend is kybele-middle's NVIDIA `compose.yaml` (vLLM) on the GPU VM
+`10.53.23.122`, reached over the network rather than a Docker network. On that
+machine, in kybele-middle's `.env`:
+
+```ini
+BIND_ADDRESS=0.0.0.0          # default 127.0.0.1 is unreachable from here
+VLLM_API_KEY=<the OPENAI_API_KEY value from this VM's deploy/.env>
+```
+
+then `docker compose up -d --build`. That vLLM runs without
+`--enable-auto-tool-choice`, so it rejects any request that carries tools
+(`"auto" tool choice requires --enable-auto-tool-choice ...`). Open WebUI
+defaults to native function calling and sends its built-in tools with every
+chat, so the compose file sets `DEFAULT_MODEL_PARAMS` to
+`{"function_calling":"legacy"}`. Remove it only once vLLM is started with
+`--enable-auto-tool-choice --tool-call-parser hermes`. Restrict port 8000 on the GPU VM to this
+VM's address if the network is shared. Open WebUI lists the model as soon as
+`http://10.53.23.122:8000/v1/models` answers; nothing here needs restarting.
+
+`deploy/.env` holds `PUBLIC_HOST`, `UI_PORT`, `CHAT_PORT`, `UI_ORIGIN`,
+optionally `WEBUI_URL` and `CORS_ALLOW_ORIGIN` (see the tunnel section above),
+`WEBUI_SECRET_KEY`, `OPENAI_API_BASE_URL` and `OPENAI_API_KEY`, plus the same
+`ENABLE_SIGNUP` / `TRUSTED_*_HEADER` phase switch as the local stack (see "Run it
+locally", steps 2–4: register the admin, then turn on trusted headers). Docker
+needs `sudo` on this VM:
+
+```bash
+sudo docker compose -f deploy/docker-compose.lan.yml --env-file deploy/.env up -d
+```
+
+The admin password is in `deploy/.admin-credentials` (git-ignored); reach the
+admin account as described under "Reaching the admin account" above.
+
 ## First run in production, in this order
 
 The order matters: **the first account Open WebUI creates becomes the admin.**
@@ -183,9 +318,9 @@ account yourself, then switch it on.
    const CHAT_EMBED_URL='https://chat.example.org/';
    ```
 
-   While this is empty the sub-tab shows an "unconfigured" card instead of a
+   While this is empty the chat view shows an "unconfigured" card instead of a
    blank frame. The iframe is only mounted the first time a visitor opens the
-   sub-tab, so the service is not hit by every page view.
+   chat view, so the service is not hit by every page view.
 
 ## How anonymous access works
 
