@@ -360,3 +360,12 @@
 .training-toc[hidden] {
   display: none;
 }
+
+/* Chat fallback when this address cannot embed the chat */
+.chat-open-card .primary-button {
+  width: auto;
+  max-width: 320px;
+  margin: 18px auto 0;
+  gap: 24px;
+  text-decoration: none;
+}

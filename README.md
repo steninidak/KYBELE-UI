@@ -95,8 +95,8 @@ workspace. Its **KYBELE · SIBiLS literature** model answers from SIBiLS with so
 and cross-checks web sources; see `deploy/README.md`.
 
 Open WebUI is a separate server application, deployed alongside this site rather
-than bundled with it. Point the frontend at your instance by setting
-`CHAT_EMBED_URL` in `app.js`; until then the tab shows an unconfigured
-notice. Deployment — Docker Compose, the reverse proxy, and how anonymous
+than bundled with it. Each site address that may embed it is mapped to its
+chat address in `CHAT_EMBED_HOSTS` in `app.js`; at any other address the tab shows
+a button that opens the public chat (`chat.kybele-ai.eu`) in a new tab. Deployment — Docker Compose, the reverse proxy, and how anonymous
 visitors get private chats without a login screen — is documented in
 [`deploy/README.md`](deploy/README.md).

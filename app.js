@@ -5,6 +5,9 @@ const API_BASE='https://qa.dev.sibils.org/api';
 // unconfigured state instead of a blank frame. See deploy/README.md.
 const CHAT_EMBED_HOSTS={'localhost':'http://localhost:8081/','127.0.0.1':'http://localhost:8081/','10.54.71.153':'http://10.54.71.153:8081/','kybele-ai.eu':'https://chat.kybele-ai.eu/','www.kybele-ai.eu':'https://chat.kybele-ai.eu/'};
 const CHAT_EMBED_URL=CHAT_EMBED_HOSTS[location.hostname]||'';
+// Any other address (a local copy, another port or proxy) cannot frame the chat, because its
+// Content-Security-Policy only allows the hosts above; offer the public chat in a new tab instead.
+const CHAT_PUBLIC_URL='https://chat.kybele-ai.eu/';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const state={archives:new Map(),lessons:new Map()};
 const titles={about:'About KYBELE',ask:'Ask the literature',chat:'Chat assistant',system:'System overview',training:'Training'};
@@ -16,7 +19,7 @@ $('#refreshStatus').addEventListener('click',loadSystemData);
 $('#qaForm').addEventListener('submit',submitQuestion);
 document.addEventListener('click',event=>{const button=event.target.closest('[data-dwca]');if(button)downloadDwCA(state.archives.get(button.dataset.dwca))});
 loadSystemData();
-if(CHAT_EMBED_URL){const link=$('#chatEmbedLink');link.href=CHAT_EMBED_URL;link.hidden=false}
+{const link=$('#chatEmbedLink');link.href=CHAT_EMBED_URL||CHAT_PUBLIC_URL;link.hidden=false;$('#chatOpenButton').href=CHAT_PUBLIC_URL}
 applyRoute();
 
 function showView(name){$$('.nav-item').forEach(x=>x.classList.toggle('active',x.dataset.view===name));$$('[data-view-panel]').forEach(x=>{const active=x.dataset.viewPanel===name;x.hidden=!active;x.classList.toggle('active',active)});$('#pageTitle').textContent=titles[name];scrollTo({top:0,behavior:'smooth'})}

@@ -312,14 +312,16 @@ account yourself, then switch it on.
    sudo nginx -t && sudo systemctl reload nginx
    ```
 
-5. **Point the frontend at it.** In `app.js`, set:
+5. **Point the frontend at it.** In `app.js`, add the site's hostname and its
+   chat address to `CHAT_EMBED_HOSTS`:
 
    ```js
-   const CHAT_EMBED_URL='https://chat.example.org/';
+   'example.org':'https://chat.example.org/',
    ```
 
-   While this is empty the chat view shows an "unconfigured" card instead of a
-   blank frame. The iframe is only mounted the first time a visitor opens the
+   At an address that is not listed, the chat view shows a button that opens
+   `CHAT_PUBLIC_URL` (`https://chat.kybele-ai.eu/`) in a new tab instead of a
+   blank or blocked frame. The iframe is only mounted the first time a visitor opens the
    chat view, so the service is not hit by every page view.
 
 ## How anonymous access works
